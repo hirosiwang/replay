@@ -1,6 +1,6 @@
 # 逐刻 · 离线外汇交易复盘
 
-仓库自带 [DEMO 示例行情](data/DEMO)，包含 EUR/USD 和 XAU/USD。首次体验无需安装 MT4 或准备行情。
+仓库自带 [DEMO 示例行情](data/DEMO)，包含 EUR/USD 和 XAU/USD。首次体验无需安装 MT4 或准备行情，直接打开 replay.html 即可。
 
 ![点击图表设置止盈止损价格](docs/images/chart-price-pick.png)
 
