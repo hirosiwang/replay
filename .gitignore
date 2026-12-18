@@ -1,0 +1,22 @@
+/data/*
+!/data/*/
+/data/*/*
+!/data/*/.gitkeep
+/replay.html.tmp
+*.csv
+*.json
+*.log
+.env*
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+.idea/
+.vscode/
+node_modules/
+
+# Ship only the sample broker's CSV files.
+!/data/DEMO/*/
+/data/DEMO/*/*
+!/data/DEMO/*/*.csv
