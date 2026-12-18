@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>逐刻 · 交易复盘</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf1f5;color:#18283e;font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;font-variant-numeric:tabular-nums;height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);overflow:hidden}
+header,.row,nav,.line,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,footer{background:#122238;color:white;padding:12px 18px;gap:18px}header strong{display:flex;align-items:center;gap:7px;font-size:23px;font-weight:800;line-height:32px;letter-spacing:2px;margin-right:6px}header small{color:#aabed3}
+button,select,input{border:1px solid #d6dfe8;border-radius:6px;background:white;color:inherit;font:inherit;padding:6px 10px;min-width:0}
+button,select{cursor:pointer}button:hover{filter:brightness(.94)}button:disabled{opacity:.5}button{white-space:nowrap}header button,header select,header label{background:#263a55;border:0;border-radius:6px;padding:6px 10px;cursor:pointer}
+.on,.primary{background:#255de2;color:white;border-color:#255de2}
+.push{margin-left:auto}main{padding:7px;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 12px clamp(min(126px,34%),var(--dock-height,208px),max(35%,100% - 238px))}
+article,aside,#bottom{background:white;border-radius:10px;border:1px solid #dce4ed;overflow:hidden}article{display:flex;flex-direction:column}nav,.bar{padding:10px 12px;border-bottom:1px solid #edf0f4}
+.plot{position:relative;flex:1;min-height:0}canvas{display:block;width:100%;height:100%}.plot canvas{position:absolute;inset:0;cursor:crosshair;touch-action:none}
+.bar{border-top:1px solid #edf0f4;border-bottom:0}progress{width:100px;accent-color:#255de2}
+h3{margin:0 0 8px}small,.muted{color:#61738b;font-size:12px}
+.line{justify-content:space-between;margin:9px 0}.line input,.line select{width:130px;text-align:right}.lots{display:flex;gap:3px}.lots>*{padding:6px 4px;font-size:13px;text-align:center}.lots input{width:57px;flex:1}
+.up{color:#008572}.down{color:#d44451}#long,#short{flex:1;color:white;background:#008572;padding:10px;border:none;font-weight:600}#short{background:#d44451}
+#bottom{display:flex;flex-direction:column;min-width:0}#panel{flex:1;min-height:0;overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-size:13px}td,th{padding:7px 12px;border-bottom:1px solid #eef2f7}th{position:sticky;top:0;background:#f6f8fb;color:#61738b;font-weight:500}tr.active{background:#edf5ff}tbody tr:hover{background:#f4f8ff;cursor:pointer}td button{padding:3px 8px}
+footer{justify-content:space-between}dialog{border:0;border-radius:12px;padding:22px;color:inherit;width:400px}dialog::backdrop{background:#12223870}dialog .line input,dialog .line select{width:185px}
+#msg{color:#a04e08;font-size:13px}#toast{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:#253853;color:white;padding:12px 20px;border-radius:8px;z-index:5}
+#stats{display:flex;justify-content:space-around;padding:25px}#stats b{display:block;font-size:22px;margin-top:8px}
+
+header{flex-wrap:nowrap;white-space:nowrap;gap:10px;overflow-x:auto;padding:10px 14px;font-size:13px}
+header>*{flex:none}header select option{background:#263a55;color:white}
+header .tools{display:flex;align-items:center;gap:5px;border-left:1px solid #405169;padding-left:10px}
+header button,header select,header label{padding:6px 9px;line-height:20px;height:32px}
+header .primary,header .on{background:#326bee}
+header button:hover:not(:disabled),header label:hover{filter:brightness(1.2)}
+#sessions{width:clamp(168px,17vw,310px);text-overflow:ellipsis;overflow:hidden;text-align:left;position:relative;padding-right:26px}
+#sessions:after{content:"⌄";position:absolute;right:9px;top:4px}
+#sessionList{position:fixed;inset:auto;margin:0;width:min(470px,96vw);max-height:65vh;overflow:auto;padding:5px;border:1px solid #d6dfe8;border-radius:10px;box-shadow:0 8px 26px #12223829;color:#18283e;background:white}
+#sessionList>div{display:flex;align-items:center;gap:4px}
+#sessionList button{border:0;font-size:13px}
+#sessionList button:first-child{flex:1;white-space:normal;text-align:left;overflow-wrap:anywhere;padding:10px}
+#sessionList [aria-current]{background:#edf4ff;color:#2155cc;font-weight:600}
+#sessionList button:last-child{color:#c32e43}
+#sessionList button:last-child:hover{background:#fff0f1}
+#sessionList:empty:before{content:"暂无已保存的复盘";display:block;text-align:center;padding:16px;color:#65758d}
+header progress{width:clamp(42px,4vw,90px);margin-left:4px;accent-color:#699cff}
+header .files{margin-left:auto}
+header #new{background:#64e5ce;color:#102b38;font-weight:700;padding-inline:12px}
+header #new:hover{background:#89f1df;filter:none}
+#pct{min-width:39px}
+@media(max-width:1550px){header{gap:6px;padding:9px 8px}header .tools{gap:4px;padding-left:6px}header button,header select,header label{padding-inline:6px}}
+@media(max-width:1370px){header{font-size:12px}header strong{font-size:20px;margin-right:2px}header strong img{width:25px;height:25px}header progress{display:none}#sessions{width:clamp(128px,14vw,190px)}header .tools{gap:3px;padding-left:4px}}
+#charts{display:grid;grid-template-columns:clamp(300px,var(--ratio,65%),calc(100% - 280px)) 12px minmax(0,1fr);min-width:0}
+#charts.single{grid-template-columns:1fr}
+#charts.single #secondary,#charts.single #split{display:none}
+#charts,#dock{min-height:0;grid-template-rows:minmax(0,1fr)}
+#dock{display:grid;grid-template-columns:minmax(0,1fr) 12px clamp(min(450px,52%),var(--order-width,34%),max(52%,100% - 480px))}
+[role=separator]{display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none}
+[role=separator]:after{content:"";width:4px;height:42px;background:#afbed0;border-radius:4px}
+[role=separator]:is(:hover,:active):after{background:#326bee}
+#heightSplit{cursor:row-resize}
+#heightSplit:after{width:64px;height:4px}
+#bottom nav{flex:none;flex-wrap:nowrap;overflow-x:auto;padding:6px 8px;gap:5px}
+#bottom nav button{font-size:13px;padding:4px 8px}
+#bottom th,#bottom td{padding:6px 8px}
+#stats{gap:16px;flex-wrap:wrap;padding:12px}
+#stats b{font-size:18px;margin-top:3px}
+#account{gap:5px 12px;padding:9px 14px;font-size:clamp(12px,1vw,15px);white-space:nowrap}
+aside{min-width:0;overflow:auto;padding:8px 12px;container-type:inline-size}
+.ticketHead{display:flex;align-items:center;gap:10px;border-bottom:1px solid #edf0f4;padding-bottom:6px}
+#price{font-size:20px;line-height:26px;font-weight:650;margin-left:auto}
+.ticket{display:grid;grid-template-columns:minmax(224px,1.35fr) minmax(168px,1fr);gap:14px;margin-top:7px}
+.params{display:grid;grid-template-columns:32px minmax(0,1fr);gap:7px 5px;align-items:center;font-size:13px}
+#limits,.params .line{display:contents}
+.params .lots{margin:0!important}
+.params .lots>*{font-size:12px;height:29px;padding:3px}
+.params input{width:0;flex:auto;appearance:textfield}
+.params input::-webkit-inner-spin-button{appearance:none}
+.params .line small{grid-column:2;justify-self:end;line-height:14px}
+.params .line label{grid-row:span 2}
+.params .line+.lots{grid-column:2;margin-top:-5px!important}
+.targets{grid-column:2;margin:0 0 8px}
+.targets button{flex:1 auto;color:#255de2;background:#f1f6ff;border-color:#d7e4fa}
+.targets button:enabled:hover{background:#dceaff}
+#risk .line{margin:0;gap:2px;font-size:13px;line-height:23px}
+#risk .line b{margin-left:auto}
+.actions{display:flex;gap:6px;margin-top:6px}
+.actions button:is(#long,#short){padding:7px}
+#msg{margin:0}
+#pickHint{display:none;color:#255de2}
+aside:has(input.on) #pickHint{display:block}
+@container(min-width:550px){
+ .params{grid-template-columns:95px minmax(0,1fr)}
+ .params .line{display:flex;flex-direction:column;align-items:flex-start;gap:0;margin:0}
+ .params .line small{font-size:11px}
+ .params .line+.lots{margin-top:0!important}
+ .params .lots>*{height:32px;font-size:13px}
+}
+@container(max-width:410px){.ticket{grid-template-columns:1fr}.ticketHead{flex-wrap:wrap}}
+@media(max-height:650px){.chartTitle{height:34px!important}.ohlc{height:37px!important;padding-top:0!important}#account{padding-block:5px}}
+@media(max-width:760px){
+ #charts{grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr)!important}
+ #charts.single{grid-template-columns:1fr!important}
+ .chartTitle b,#phase{display:none}
+ #account{display:grid;grid-template-columns:repeat(3,1fr);font-size:11px;overflow:auto}
+}
+.chartTitle{display:flex;align-items:center;gap:9px;padding:0 12px;height:46px;border-bottom:1px solid #edf0f4;white-space:nowrap}
+.chartTitle b{background:#edf3ff;color:#245acb;font-size:12px;border-radius:5px;padding:3px 8px}
+.chartTitle strong{font-size:15px}
+#layout,#phase{margin-left:auto;font-size:12px}
+#layout{padding:3px 10px;color:#235acb}
+.ohlc{font-size:12px;color:#526782;line-height:18px;height:44px;padding:6px 10px 0;display:flex;flex-wrap:wrap;column-gap:9px;align-content:center}
+.ohlc span{white-space:nowrap}
+#charts article{min-width:0}
+@media(max-width:1120px){#charts{grid-template-columns:clamp(290px,var(--ratio,55%),calc(100% - 277px)) 12px minmax(0,1fr)}.chartTitle{padding:0 7px;gap:5px}.chartTitle strong{font-size:13px}.ohlc{font-size:11px;column-gap:6px}}
+</style>
+<header><strong title="逐刻 · 交易复盘"><img src="logo.svg" width="30" height="30" alt="逐刻"><span aria-hidden="true">逐刻</span></strong><button id="new">＋ 新建</button><div class="tools"><button data-t="1">1小时</button><button data-t="4">4小时</button><button data-t="24">日线</button></div><div class="tools"><button id="prev" disabled aria-keyshortcuts="ArrowLeft Shift+Space" title="左方向键或 Shift + 空格，回退并撤销后续交易">← 上一根</button><button id="next" title="右方向键或空格，前进一根" aria-keyshortcuts="ArrowRight Space" class="primary">下一根 →</button><button id="play">▶ 播放</button><select id="speed"><option value="2000">0.5×</option><option value="1000" selected>1×</option><option value="500">2×</option><option value="100">10×</option></select><button id="fast">快进至平仓</button><progress  id="progress" max="1"></progress><small id="pct"></small></div><div class="tools files"><button id="sessions" popovertarget="sessionList" title="切换历史复盘">历史复盘</button><small  id="saved"></small><button id="manualSave" title="保存到本机浏览器（⌘S / Ctrl+S）" disabled>保存</button><button id="backup">导出</button><label>导入<input type="file" id="import" accept=".json" hidden></label></div></header>
+<div id="sessionList" popover aria-label="历史复盘"></div>
+<main id="workspace">
+<div id="charts">
+<article>
+<div class="chartTitle"><b>主图</b><strong id="mainTitle"></strong><button id="layout" title="切换单图和双图">单图</button></div>
+<div class="ohlc" id="info"></div>
+<div class="plot"><canvas id="chart" aria-label="主周期行情"></canvas></div>
+</article>
+<div id="split" role="separator" aria-label="拖动调整双图宽度，双击恢复" aria-orientation="vertical" title="拖动调整宽度，双击恢复 65:35"></div>
+<article id="secondary">
+<div class="chartTitle"><b>副图</b><strong id="subTitle"></strong><small id="phase"></small></div>
+<div class="ohlc" id="subInfo"></div>
+<div class="plot"><canvas id="subChart" aria-label="大周期行情"></canvas></div>
+</article>
+</div>
+<div id="heightSplit" role="separator" aria-orientation="horizontal" aria-label="调整行情与交易区高度" title="上下拖动调整高度，双击复位"></div>
+<div id="dock">
+<section id="bottom"><nav><button data-tab="0">当前持仓</button><button data-tab="1">历史订单</button><button data-tab="2">资金曲线</button><button data-tab="3">复盘统计</button><button data-tab="4">操作记录</button><button id="fold" class="push">收起</button></nav><div id="panel"></div></section>
+<div id="orderSplit" role="separator" aria-orientation="vertical" aria-label="调整交易记录与下单区宽度" title="左右拖动调整宽度，双击复位"></div>
+<aside>
+<div class="ticketHead"><b title="点止损或止盈输入框，再点图表取价。持仓线可拖动。按 MT4 分柱 · 同小时止损优先">模拟下单 ⓘ</b><small id="lev"></small><strong id="price"></strong><small>收盘价</small></div>
+<div class="ticket"><div class="params"><label for="qty">手数</label><div class="lots"><button data-q="-10">−0.1</button><button data-q="-1">−0.01</button><input id="qty" value="0.01" inputmode="decimal"><button data-q="1">+0.01</button><button data-q="10">+0.1</button></div>
+<div id="limits"></div></div>
+<div><div id="risk"></div><div class="actions"><button id="long">做多</button><button id="short">做空</button></div></div></div>
+<small id="pickHint" aria-live="polite"></small><p id="msg"></p>
+</aside></div>
+</main><footer id="account"></footer>
+<dialog id="dlg"><form id="form"><div id="fields"></div><p id="error" class="down"></p><div class="row"><button type="button" id="cancel" class="push">取消</button><button class="primary" id="confirm">确认</button></div></form></dialog>
+<div hidden id="toast"></div><script>/*DATA*/
+/*CODE*/</script></html>
