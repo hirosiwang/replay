@@ -1,7 +1,15 @@
 const assert=require('node:assert/strict');
-const {Replay,candles,higherPeriod}=require('../src/engine');
+const {Replay,candles,higherPeriod,entryIndex}=require('../src/engine');
 const fs=require('node:fs');
 const fixture=[[0,100,100,100,100],[1,100,101,99,100],[2,100,104,96,102],[3,90,91,87,89],[4,89,92,85,90]].map(row=>[...row,row[0]<4?0:4,0,0]);
+{
+  const hours=candles(fixture,4,1,5);
+  assert.equal(entryIndex(fixture,4,1,hours),3);
+  assert.equal(entryIndex(fixture,4,1,hours.slice(4)),-1);
+  assert.equal(entryIndex(fixture,4,1,hours.slice(0,3)),-1);
+  assert.equal(entryIndex(fixture,4,4,candles(fixture,4,4,2)),0);
+  assert.equal(entryIndex(fixture,4,24,candles(fixture,4,24,1)),0);
+}
 function start(options={}){
   return Replay.start(fixture,{symbol:'XAUUSD',start:1,until:5,capital:10000,leverage:500,fee:0,stopout:50,...options});
 }
