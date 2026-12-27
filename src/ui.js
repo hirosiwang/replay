@@ -103,9 +103,10 @@ function activate(g,key){
   if(dirty&&!window.confirm('当前复盘有未保存的进度。放弃这些更改并继续？')){
     return;
   }
+  if(g.s.defaultQty!=null)g.checkSize(g.s.defaultQty);
   game=g;s=g.s;id=key??String(Date.now());tab=0;selected=null;resetViews();
   $('manualSave').disabled=false;
-  $('qty').value='0.01';$('sl').value=$('tp').value='';
+  resetQty();$('sl').value=$('tp').value='';
   following=true;$('life').value='gtc';$('deadline').value='';pickMode(null);
   statusChanged(!key);render();
   try{menu()}catch(e){notify('浏览器存储不可用，请使用导出存档')}
@@ -123,8 +124,33 @@ const presets={
   XAUUSD:[26,-50.847,25.922],EURUSD:[26,-4.697,1.38],
   USDJPY:[15,5.796,-15.32],USDCHF:[18,4.71,-13.65],GBPUSD:[16,-4.01,-2.72]
 };
+const defaultLots=0.02;
+const presetKey=feed=>'fx.cost.'+JSON.stringify([feed.source,feed.symbol]);
+function readPreset(feed){
+  try{return JSON.parse(localStorage.getItem(presetKey(feed)))||{}}catch{return {}}
+}
+function checkedQty(max){
+  const q=field('defaultQty');
+  lots(q);
+  check(!max||q<=max,'单笔最多 '+max+' 手');
+  return q;
+}
+function resetQty(){
+  const q=s.defaultQty??0.01; // Legacy sessions used 0.01 lots.
+  $('qty').value=q.toFixed(2);
+  $('setQty').title='设置默认手数 · 当前 '+q.toFixed(2)+' 手';
+}
+$('setQty').onclick=()=>{
+  if(!game)return;
+  modal('默认手数',input('每次下单手数','defaultQty',(s.defaultQty??0.01).toFixed(2))+
+    '<small>应用到本次复盘和该交易商、品种的个人预设。已有持仓和挂单保持不变。</small>',()=>{
+      const q=checkedQty(game.cost.maxLots);
+      localStorage.setItem(presetKey(s),JSON.stringify({...readPreset(s),defaultQty:q}));
+      s.defaultQty=q;resetQty();statusChanged();risk();
+    });
+};
 function costForm(){
-  return '<details id="costForm"><summary>交易成本及挂单设置 · <span id="costLabel"></span></summary>'+
+  return input('默认手数','defaultQty',defaultLots)+'<details id="costForm"><summary>交易成本及挂单设置 · <span id="costLabel"></span></summary>'+
     '<label class="line">参数预设<select id="preset"><option value="ebc">EBC 参考</option><option value="off">零成本</option><option value="mine">个人预设</option></select></label>'+
     '<small id="presetNote"></small>'+
     '<p><label><input type="checkbox" id="hasSpread"> 固定点差</label></p>'+
@@ -143,9 +169,18 @@ function readCost(){
 }
 function configure(feed,spec){
   const code=feed.symbol.toUpperCase().split(/[.#_-]/)[0],values=presets[code];
-  const key='fx.cost.'+JSON.stringify([feed.source,feed.symbol]);
-  let mine;
-  try{mine=JSON.parse(localStorage.getItem(key))}catch{}
+  const key=presetKey(feed),saved=readPreset(feed);
+  $('defaultQty').value=(Number.isFinite(saved.defaultQty)?saved.defaultQty:defaultLots).toFixed(2);
+  let mine=Number.isFinite(saved.spread)?saved:null;
+  const factor=$('volatilityFactor');
+  factor.value=saved.volatilityFactor??defaultVolatility(feed.symbol);
+  factor.oninput=()=>{
+    const value=field('volatilityFactor');
+    const unit=code==='XAUUSD'?' 美元':' 点';
+    $('guidePreview').textContent=value>0&&Number.isFinite(value*50)?
+      '主图黄线 · 现价上下各 '+Number(guidePoints(value).toFixed(6))+unit+'（50 × 系数）':'波动系数必须大于 0';
+  };
+  factor.oninput();
   const menu=$('preset');
   menu.options[0].disabled=!values;menu.options[2].disabled=!mine;
   menu.value=mine?'mine':values&&['DEMO','EBC'].includes(feed.source)?'ebc':'off';
@@ -153,9 +188,9 @@ function configure(feed,spec){
     const c=readCost(),tick=10**(-spec.digits);
     $('costLabel').textContent=menu.selectedOptions[0].text+' · '+c.spread+' Point';
     const rate=spec.rate==='inverse'?1/feed.rows[0][4]:$('conversion').hidden?1:field('conversionRate');
-    const unit=c.usd?1:tick*field('contract')*rate;
-    $('preview').textContent='实际价差 '+(tick*c.spread).toFixed(spec.digits)+' · 0.01 手每日约 USD '+
-      '多 '+(unit*c.long*.01).toFixed(5)+' / 空 '+(unit*c.short*.01).toFixed(5)+
+    const unit=c.usd?1:tick*field('contract')*rate,q=field('defaultQty')||0;
+    $('preview').textContent='实际价差 '+(tick*c.spread).toFixed(spec.digits)+' · '+q.toFixed(2)+' 手每日约 USD '+
+      '多 '+(unit*c.long*q).toFixed(5)+' / 空 '+(unit*c.short*q).toFixed(5)+
       (spec.rate==='inverse'?'（按首条报价预览，结算时换算）':'');
     $('spread').disabled=!$('hasSpread').checked;
     for(const id of ['swapLong','swapShort','swapUnit','triple'])$(id).disabled=!$('hasSwap').checked;
@@ -172,11 +207,13 @@ function configure(feed,spec){
     preview();
   }
   menu.onchange=loadCost;
-  $('costForm').oninput=$('contract').oninput=$('conversionRate').oninput=preview;
+  $('defaultQty').oninput=$('costForm').oninput=$('contract').oninput=$('conversionRate').oninput=preview;
   $('savePreset').onclick=()=>attempt(()=>{
     const c=readCost();
     check([c.spread,c.long,c.short,c.distance].every(Number.isFinite)&&c.spread>=0&&c.distance>=0,'参数无效');
-    localStorage.setItem(key,JSON.stringify(c));mine=c;
+    const volatilityFactor=field('volatilityFactor');
+    guidePoints(volatilityFactor);
+    localStorage.setItem(key,JSON.stringify({...c,volatilityFactor,defaultQty:checkedQty(c.maxLots)}));mine=c;
     menu.options[2].disabled=false;menu.value='mine';loadCost();$('presetNote').textContent='已保存，下次新建时自动加载。';
   });
   loadCost();
@@ -187,7 +224,8 @@ function create(){
     '<label class="line">复盘名称<input id="sessionName" type="text" maxlength="60" placeholder="选填，如前高突破验证" style="text-align:left"></label>'+
     input('开始日期','start','','date')+input('结束日期','until','','date')+
     input('初始本金 USD','capital',10000)+input('杠杆 1 至 500','leverage',500)+input('每手往返佣金 USD','fee',0)+input('强平比例 %','stopout',50)+
-    input('每手合约单位','contract')+costForm()+
+    input('每手合约单位','contract')+input('波动系数','volatilityFactor')+
+    '<small id="guidePreview" aria-live="polite"></small>'+costForm()+
     '<div id="conversion">'+input('报价货币兑美元汇率','conversionRate')+'</div>'+
     '<small id="range"></small><p class="muted">按北京时间选日期，含结束日。请按交易商规格核对每手合约单位。到期自动平仓。</p>',()=>{
       const symbol=$('asset').value,source=$('broker').value,feed=feedFor({source,symbol});
@@ -196,7 +234,10 @@ function create(){
       spec.unit=field('contract');
       if(!$('conversion').hidden)spec.rate=field('conversionRate');
       check(until>start && until<=hour(date(rows.at(-1)[0]).slice(0,10))+24,'请检查起止日期');
-      activate(Replay.start(rows,{name:$('sessionName').value.trim(),symbol,source,spec,cost:readCost(),start,until,capital:field('capital'),leverage:field('leverage'),fee:field('fee'),stopout:field('stopout')}));
+      const cost=readCost(),defaultQty=checkedQty(cost.maxLots);
+      const volatilityFactor=field('volatilityFactor');
+      guidePoints(volatilityFactor);
+      activate(Replay.start(rows,{volatilityFactor,defaultQty,name:$('sessionName').value.trim(),symbol,source,spec,cost,start,until,capital:field('capital'),leverage:field('leverage'),fee:field('fee'),stopout:field('stopout')}));
     });
   $('asset').onchange=()=>{
     const feed=feedFor({source:$('broker').value,symbol:$('asset').value});
@@ -306,7 +347,7 @@ for(const btn of actions)btn.onclick=()=>attempt(()=>{
   pause();selected=ticketOrder(btn,true);
   tab=btn.dataset.type?5:0;
   if(tab===5){panel.hidden=false;$('fold').textContent='收起'}else resetViews();
-  following=true;$('sl').value=$('tp').value='';$('qty').value='0.01';pickMode(null);
+  following=true;$('sl').value=$('tp').value='';resetQty();pickMode(null);
   statusChanged();render();
 });
 function editPending(id,which,value){
@@ -321,8 +362,8 @@ function editPending(id,which,value){
       statusChanged();render();
     });
 }
-function updateTargets(order=null){
-  const prefix=order?'m':'', stop=field(prefix+'sl'),entry=order?.entry??proposed();
+function updateTargets(order=null,prefix=order?'m':''){
+  const stop=field(prefix+'sl'),entry=order?.entry??proposed();
   const dir=order?.dir??Math.sign(entry-stop);
   const base=order?'开仓价':following?'成交价':'交易价';
   for(const btn of all('#'+prefix+'tpTargetButtons button')){
@@ -386,22 +427,65 @@ function risk(){
     item('目标净收益',tp?money(q*win):'—')+item('盈亏比',loss&&tp?(win/loss).toFixed(2):'—');
 }
 for(const key of ['sl','tp','qty','limitPrice']){$(key).oninput=()=>{if(key==='limitPrice')following=false;risk()};$(key).onfocus=pause}
-let picking=null;
+let picking=null,splitting=null;
+$('splitTargets').innerHTML=targetButtons('stp');
+function splitPanel(o){
+  pause();pickMode(null);splitting=o;
+  $('splitTicket').hidden=!o;
+  $('regularTicket').hidden=!!o;
+  for(const el of [document.querySelector('header'),$('bottom')])el.inert=!!o;
+  $('splitTicket').parentElement.scrollTop=0;
+  if(o){
+    $('splitTitle').textContent='拆分 #'+o.id+' · '+o.q.toFixed(2)+' 手 · '+(o.dir>0?'多':'空')+' '+px(o.entry);
+    $('splitOriginal').textContent='原止损 '+px(o.sl)+' · 原止盈 '+px(o.tp);
+    $('ssl').value=o.sl??'';$('stp').value=o.tp??'';
+    $('autoProtect').checked=false;$('autoProtect').disabled=o.tp==null;
+    $('autoProtect').title=o.tp==null?'请先给原单设置止盈':'每小时结束检查，满足最小距离后生效';
+    $('splitQty').max=(o.q-.01).toFixed(2);
+    $('halfSplit').click();
+  }
+  draw();
+}
+function previewSplit(){
+  const left=Math.round(splitting.q*100)-Math.round(field('splitQty')*100);
+  $('splitLeft').textContent=left>0?'原单保留 '+(left/100).toFixed(2)+' 手':'原单至少保留 0.01 手';
+  updateTargets(splitting,'s');draw();
+}
+$('halfSplit').onclick=()=>{
+  $('splitQty').value=(Math.floor(Math.round(splitting.q*100)/2)/100).toFixed(2);
+  previewSplit();
+};
+$('splitQty').oninput=previewSplit;
+$('cancelSplit').onclick=()=>splitPanel(null);
+$('confirmSplit').onclick=()=>attempt(()=>{
+  const o=splitting;
+  for(const key of ['ssl','stp']){
+    const price=field(key);
+    check(!$(key).validity.badInput&&(price===null||Number(px(price))===price),'价格最多 '+game.spec.digits+' 位小数');
+  }
+  selected=game.splitPosition(o.id,field('splitQty'),field('ssl'),field('stp'),$('autoProtect').checked);
+  splitPanel(null);statusChanged();render();panel.scrollTop=0;
+  notify('#'+o.id+' 已拆出新持仓 #'+selected);
+});
 function pickMode(key){
   picking=key;
+  for(const k of ['ssl','stp'])$(k).classList.toggle('on',k===key);
+  $('splitStatus').textContent=key?'点击主图或副图设置新'+(key==='ssl'?'止损':'止盈')+' · Esc 取消':'点击新止损或新止盈，再点主图或副图取价';
   for(const k of ['sl','tp','limitPrice']) $(k).classList.toggle('on',k===key);
   $('pickHint').textContent=key?'点击主图设置'+(key==='sl'?'止损':key==='tp'?'止盈':'交易价')+' · Esc 取消':'';
 }
-for(const key of ['sl','tp','limitPrice']){
+for(const key of ['ssl','stp','sl','tp','limitPrice']){
+  if(key==='ssl'||key==='stp')$(key).oninput=previewSplit;
   $(key).onfocus=()=>{pause();pickMode(key)};
   $(key).onclick=()=>pickMode(key);
 }
 for(const event of ['pointerdown','focusin']){
   document.addEventListener(event,e=>{
-    if(picking && !['chart','subChart','sl','tp','limitPrice'].includes(e.target.id))pickMode(null);
+    if(picking && e.target.id!==picking && e.target.id!=='chart' && e.target.id!=='subChart')pickMode(null);
   },true);
 }
 document.addEventListener('keydown',e=>{
+  if(splitting&&!picking&&e.key==='Escape')return splitPanel(null);
   if(picking && e.key==='Escape') {$(picking).blur();pickMode(null)}
 });
 all('[data-q]').forEach(b=>b.onclick=()=>{pause();$('qty').value=(Math.max(1,Math.round(field('qty')*100)+Number(b.dataset.q))/100).toFixed(2);risk()});
@@ -420,9 +504,7 @@ function manage(key,close=false,which=null,value=null){
   all('#fields input').forEach(x=>x.oninput=update);
   if(close)all('[data-part]').forEach(b=>b.onclick=()=>{$('portion').value=(Math.max(1,Math.floor(Math.round(o.q*100)*Number(b.dataset.part)/100))/100).toFixed(2);update()});
   else $('even').onclick=()=>{
-    const cost=o.dir*(s.fee-(o.swap||0)/o.q)/game.unit;
-    const price=game.spec.rate==='inverse'?o.entry/(1-cost):o.entry+cost/game.spec.rate;
-    $('msl').value=+price.toFixed(game.spec.digits);update();
+    $('msl').value=game.breakEven(o);update();
   };
   update();
 }
@@ -458,6 +540,7 @@ function play(fast=false){
 $('play').onclick=()=>play();$('fast').onclick=()=>play(true);$('speed').onchange=pause;
 all('[data-t]').forEach(b=>b.onclick=()=>{if(!s||s.tf===Number(b.dataset.t))return;pause();s.tf=Number(b.dataset.t);resetViews();statusChanged();render()});
 document.addEventListener('keydown',e=>{
+  if(splitting)return;
   if(sessionList.matches(':popover-open')||e.target===$('sessions')&&['Enter','Space'].includes(e.code))return;
   if(s&&!$('dlg').open&&(e.ctrlKey||e.metaKey)&&e.code==='KeyS'){
     e.preventDefault();if(!e.repeat)$('manualSave').click();return;
@@ -503,15 +586,15 @@ function table(){
     panel.innerHTML='<div id="stats">'+Object.entries({'已平订单':r.count,'胜率':r.count?pct(r.wins/r.count):'—',
     '净值收益率':pct(game.account().equity/s.capital-1),'小时最大回撤':pct(r.dd),'平均盈亏比':r.ratio?.toFixed(2)||'—','初始资金':money(s.capital),
     '估算点差（已含）':money(spread),'佣金':money(fees),'隔夜利息':money(swap),'净盈亏（含浮盈）':money(game.account().equity-s.capital)})
-    .map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')+'</div><center class="muted">胜率按全部平完的订单合并统计 · 净值按每小时收盘计算 · 每手佣金 '+money(s.fee)+' · 点差 '+game.cost.spread+' Point · 多/空库存费 '+game.cost.long+' / '+game.cost.short+(game.cost.usd?' USD':' Point')+' · 强平线 '+s.stopout+'%</center>';return;
+    .map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')+'</div><center class="muted">拆单按原订单全部平仓后合并统计 · 净值按每小时收盘计算 · 每手佣金 '+money(s.fee)+' · 点差 '+game.cost.spread+' Point · 多/空库存费 '+game.cost.long+' / '+game.cost.short+(game.cost.usd?' USD':' Point')+' · 强平线 '+s.stopout+'%</center>';return;
   }
   const list=tab===0?s.orders:tab===1?s.history:s.events;
   const titles=tab===0?'订单 开仓时间 方向 手数 开仓价 现价 止损 止盈 隔夜 净浮盈 操作':tab===1?'订单 开仓时间 方向 手数 开仓价 平仓时间 平仓价 隔夜 净盈亏 原因':'订单 时间 方向 手数 开仓价 止损 止盈 操作';
   const top=panel.scrollTop;
   panel.innerHTML='<table><thead><tr>'+titles.split(' ').map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+
     [...list].reverse().map(o=>{
-      const row=['#'+o.id,date(tab===4?o.at:o.opened),o.dir>0?'多':'空',o.q.toFixed(2),px(o.entry)];
-      if(!tab)row.push(px(game.exit(o.dir)),px(o.sl),px(o.tp),money(o.swap||0),sign(game.profit(o)),'<button data-edit>修改</button> <button class="down" data-close>平仓</button>');
+      const row=['#'+o.id+(o.parentId?' ← #'+Number(o.parentId):''),date(tab===4?o.at:o.opened),o.dir>0?'多':'空',o.q.toFixed(2),px(o.entry)];
+      if(!tab)row.push(px(game.exit(o.dir)),px(o.sl),px(o.tp),money(o.swap||0),sign(game.profit(o)),'<button data-edit>修改</button> <button data-split '+(o.q<.02?'disabled title="至少需要 0.02 手"':'')+'>拆单</button> <button class="down" data-close>平仓</button>');
       if(tab===1)row.push(date(o.at),px(o.price),money(o.swap||0),sign(o.pnl),o.reason+(o.ambiguous?' · 同柱顺序不明':''));
       if(tab===4)row.push(px(o.sl),px(o.tp),o.kind+(o.type?' · '+o.type:'')+(o.kind==='隔夜'?' · 累计 '+money(o.swap):''));
       return '<tr data-order="'+o.id+'" class="'+(selected===o.id?'active':'')+'">'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
@@ -530,6 +613,7 @@ panel.onclick=e=>{
   }
   if(tab!==0){tab=4;selected=key;table();draw();return}
   pause();selected=key;table();draw();
+  if(e.target.closest('[data-split]'))return splitPanel(game.order(key));
   if(e.target.closest('button'))manage(key,e.target.hasAttribute('data-close'));
 };
 function render(){
@@ -558,6 +642,7 @@ function canvas(el){
 function createView(chart,info,title,secondary){
   let offset=0,count=secondary?48:100,hover,drag,lines=[];
   let stepWidth,fromY;
+  chart.title='左键拖动测距 · Alt / Option + 拖动按 MT4 Point 测距 · Shift + 拖动平移';
   function paint(){
     if(!game||!chart.clientWidth)return;
     const tf=secondary?higherPeriod(s.tf):s.tf;
@@ -569,7 +654,7 @@ function createView(chart,info,title,secondary){
     const view=bars.slice(Math.max(0,bars.length-offset-count),bars.length-offset);
     const o=s.orders.find(v=>v.id===selected);
     const extremes=view.flatMap(r=>[r[2],r[3]]);
-    const guideDistance=50*point();
+    const guideDistance=game.guideDistance;
     const guides=secondary||offset?[]:[game.price-guideDistance,game.price+guideDistance];
     // Only visible candles set the scale. Order and guide lines are overlays.
     const top=Math.max(...extremes),bottom=Math.min(...extremes);
@@ -618,9 +703,17 @@ function createView(chart,info,title,secondary){
       mark(orderLine.tp,'#008572','挂单止盈','tp');
     }
     if(o){
-      mark(o.entry,'#255de2','开仓 #'+o.id);mark(o.sl,'#d44451','止损','sl');mark(o.tp,'#008572','止盈','tp');
+      mark(o.entry,'#255de2','开仓 #'+o.id);
+      if(splitting){
+        mark(field('ssl'),'#d44451','新止损');
+        mark(field('stp'),'#008572','新止盈');
+      }else{
+        mark(o.sl,'#d44451','止损','sl');
+        mark(o.tp,'#008572','止盈','tp');
+      }
     }
-    const i=hover?Math.min(view.length-1,Math.max(0,Math.floor(hover.x/stepWidth))):view.length-1;
+    const barAt=pos=>Math.min(view.length-1,Math.max(0,Math.floor(pos/stepWidth)));
+    const i=hover?barAt(hover.x):view.length-1;
     if(hover&&!drag){
       line(x(i),0,x(i),base,'#93a2b5',[3,3]);line(0,hover.y,right,hover.y,'#93a2b5',[3,3]);
       ctx.fillStyle='#334564';ctx.fillText(px(fromY(hover.y)),right+4,hover.y-3);
@@ -642,6 +735,30 @@ function createView(chart,info,title,secondary){
         ctx.restore();
       }
     }
+    if(drag?.moved&&!drag.key&&!drag.pan&&hover){
+      const endX=Math.max(0,Math.min(right,hover.x)),endY=Math.max(0,Math.min(base,hover.y));
+      const barsApart=Math.abs(barAt(endX)-barAt(drag.x));
+      const price=px(fromY(endY));
+      const delta=Math.abs(Number(price)-Number(px(fromY(drag.y))));
+      const unit=drag.mt4?game.tick:point();
+      const distance=Number((delta/unit).toFixed(drag.mt4?0:game.spec.digits));
+      const label=barsApart+' 根 / '+distance+(drag.mt4?' Point':' 点')+' / '+price;
+      ctx.save();
+      const color='#2458c6';
+      line(drag.x,drag.y,endX,endY,color);
+      line(0,endY,right,endY,color,[3,4]);
+      ctx.fillStyle=color;
+      for(const [cx,cy] of [[drag.x,drag.y],[endX,endY]]){
+        ctx.beginPath();ctx.arc(cx,cy,3,0,Math.PI*2);ctx.fill();
+      }
+      ctx.font='600 13px system-ui';
+      const width=Math.min(w-8,Math.ceil(ctx.measureText(label).width)+18);
+      const left=Math.max(4,Math.min(w-width-4,endX+width+16<w?endX+12:endX-width-12));
+      const top=Math.max(2,Math.min(base-28,endY>=42?endY-38:endY+12));
+      ctx.fillStyle='#142b49';ctx.fillRect(left,top,width,26);
+      ctx.fillStyle='white';ctx.fillText(label,left+9,top+18,width-18);
+      ctx.restore();
+    }
     const [t,a,b,c,d]=view[i];
     const next=game.rows[s.i+1];
     const pending=next?barStart(next,tf)===bars.at(-1)[0]:bars.at(-1)[0]+tf>game.time;
@@ -655,26 +772,31 @@ function createView(chart,info,title,secondary){
   chart.onpointerdown=e=>{
     if(!game||!fromY||e.button!==0||drag)return;
     pause();chart.setPointerCapture(e.pointerId);
-    const near=!picking && lines.find(l=>Math.abs(l.pos-e.offsetY)<7);
-    drag={key:near?.key,x:e.offsetX,y:e.offsetY,offset,pick:picking,pointer:e.pointerId};
+    const pan=e.shiftKey||e.pointerType==='touch';
+    const near=!e.shiftKey && !e.altKey && !picking && lines.find(l=>Math.abs(l.pos-e.offsetY)<7);
+    const measure=!near&&!pan&&e.offsetX<chart.clientWidth-86&&e.offsetY<chart.clientHeight-30;
+    drag={key:near?.key,pan:!measure&&!near,mt4:e.altKey,x:e.offsetX,y:e.offsetY,offset,pick:picking,pointer:e.pointerId};
   };
   chart.onpointermove=e=>{
+    if(drag&&drag.pointer!==e.pointerId)return;
     hover={x:e.offsetX,y:e.offsetY};
     if(drag && Math.hypot(e.offsetX-drag.x,e.offsetY-drag.y)>4)drag.moved=true;
     if(drag?.key)drag.y=e.offsetY;
-    else if(drag?.moved)offset=Math.max(0,drag.offset+Math.round((e.offsetX-drag.x)/stepWidth));
-    chart.style.cursor=!picking&&lines.some(l=>Math.abs(l.pos-e.offsetY)<7)?'ns-resize':'crosshair';paint()
+    else if(drag?.moved&&drag.pan)offset=Math.max(0,drag.offset+Math.round((e.offsetX-drag.x)/stepWidth));
+    const resize=drag?drag.key:!picking&&!e.altKey&&lines.some(l=>Math.abs(l.pos-e.offsetY)<7);
+    chart.style.cursor=drag?.pan?'grabbing':!drag&&e.shiftKey?'grab':resize?'ns-resize':'crosshair';
+    paint();
   };
   chart.onpointerup=e=>{
     if(!drag||drag.pointer!==e.pointerId)return;
-    const old=drag;drag=null;
+    const old=drag;drag=null;chart.style.cursor='crosshair';
     if(picking && old.pick===picking && !old.moved &&
         Math.hypot(e.offsetX-old.x,e.offsetY-old.y)<=4 &&
         e.offsetX>=0 && e.offsetX<chart.clientWidth && e.offsetY>=0 && e.offsetY<chart.clientHeight-30){
       const input=$(picking);
       if(picking==='limitPrice')following=false;
       input.value=px(fromY(e.offsetY));
-      input.blur();pickMode(null);risk();
+      input.blur();pickMode(null);input.dispatchEvent(new Event('input',{bubbles:true}));
     }
     if(old?.key&&old.moved){
       const value=px(fromY(old.y));
@@ -683,7 +805,9 @@ function createView(chart,info,title,secondary){
     }
     draw();
   };
-  chart.onpointercancel=()=>{drag=null;paint()};
+  chart.onpointercancel=chart.onlostpointercapture=e=>{
+    if(drag?.pointer===e.pointerId){drag=hover=null;chart.style.cursor='crosshair';paint()}
+  };
   chart.onpointerleave=()=>{hover=null;paint()};
   new ResizeObserver(paint).observe(chart);
   return {paint,reset(){offset=0;hover=drag=null}};

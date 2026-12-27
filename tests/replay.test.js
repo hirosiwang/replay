@@ -14,6 +14,21 @@ function start(options={}){
   return Replay.start(fixture,{symbol:'XAUUSD',start:1,until:5,capital:10000,leverage:500,fee:0,stopout:50,...options});
 }
 {
+  for(const [symbol,factor,distance] of [
+    ['XAUUSD',1.2,60],['EURUSD',1,.005],['GBPUSD.s',1.18,.0059],
+    ['USDJPY',1.62,.81],['USDCHF',.84,.0042],['AUDUSD',1,.005]
+  ]){
+    const g=start({symbol});
+    assert.equal(g.s.volatilityFactor,factor);
+    assert(Math.abs(g.guideDistance-distance)<1e-10);
+  }
+  const state=JSON.parse(JSON.stringify(start({volatilityFactor:1.5}).s));
+  assert.equal(new Replay(fixture,state).guideDistance,75);
+  delete state.volatilityFactor;
+  assert.equal(new Replay(fixture,state).guideDistance,50);
+  for(const volatilityFactor of [0,-1,Infinity])assert.throws(()=>start({volatilityFactor}),/波动系数/);
+}
+{
   const g=start();g.s.tf=1;
   const a=g.open(1,.1,95,110),b=g.open(-1,.02);
   g.step();g.edit(a,97,103);
@@ -107,4 +122,35 @@ for(const {symbol,source,rows,history,spec} of feeds){
     assert(restored.back());restored.step();assert.deepEqual(restored.s,g.s);
     console.log(symbol,source,tf,'passed',weekends,'weekend gaps');
   }
+}
+
+{
+  const g=start({fee:2,cost:{long:-1,spread:10}});g.s.tf=1;
+  const id=g.open(1,.04,95,103);
+  g.order(id).swap=-1.2;g.log(g.order(id),'隔夜');
+  const before=g.account();
+  assert.throws(()=>g.splitPosition(id,.04,95,107));
+  assert.throws(()=>g.splitPosition(id,.01,101,107));
+  assert.equal(g.s.seq,1);
+  const child=g.splitPosition(id,.02,96,107);
+  assert.equal(g.order(child).swap,-.6);
+  assert.equal(g.order(id).swap,-.6);
+  assert.equal(g.order(child).entry,g.order(id).entry);
+  assert.deepEqual(g.account(),before);
+  const snapshot=structuredClone(g.s);
+  g.step();g.back();assert.deepEqual(g.s,snapshot);
+  const other=g.splitPosition(child,.01,96,108);
+  g.close(id,.02);g.close(child,.01);assert.equal(g.stats().count,0);
+  g.close(other,.01);assert.equal(g.stats().count,1);
+}
+{
+  const g=start();g.s.tf=1;
+  const id=g.open(1,.02,95,103);
+  const initial=structuredClone(g.s);
+  g.step();
+  const child=g.splitPosition(id,.01,95,108,true);
+  g.step();assert.equal(g.order(child).sl,100);
+  assert.equal(g.stats().count,0);
+  g.back();assert.equal(g.order(child).sl,95);
+  g.back();assert.deepEqual(g.s,initial);
 }

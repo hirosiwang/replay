@@ -80,8 +80,26 @@ def load_feed(folder, settings):
         grouped = hours.groupby(f"start{tf}").agg(
             {"open": "first", "high": "max", "low": "min", "close": "last"})
         expected = bars.iloc[positions[0]+1:positions[-1]].set_index("hour")
-        if not grouped.iloc[1:-1].equals(expected):
-            raise ValueError(f"{label} {tf}h 完整周期与小时数据不一致，请检查导出文件")
+        actual = grouped.iloc[1:-1]
+        if not actual.equals(expected):
+            error = ValueError(f"{label} {tf}h 完整周期与小时数据不一致，请检查导出文件")
+            # H4 has already been verified. Allow one isolated daily high/low
+            # correction up to 0.5 basis points on a full 24-hour trading day.
+            if tf != 24 or not actual.index.equals(expected.index):
+                raise error
+            changes = np.argwhere((actual != expected).to_numpy())
+            if len(changes) != 1:
+                raise error
+            i, j = changes[0]
+            field = actual.columns[j]
+            hour = actual.index[i]
+            value, exported = actual.iat[i, j], expected.iat[i, j]
+            if (field not in ("high", "low") or abs(value - exported) > exported * 0.00005
+                    or (hours.start24 == hour).sum() != 24):
+                raise error
+            day = files[1440]
+            print(f"警告 {label} {day.name} 第 {positions[0]+i+2} 行日线 {field} "
+                  f"为 {exported}，使用与四小时线一致的小时合成值 {value}")
         # Include the overlapping first bar for display once its period has closed.
         periods[tf] = json.loads(bars.iloc[:positions[0]+1].to_json(orient="values"))
     if (hours.hour.iloc[0]+8)//24 >= (hours.hour.iloc[-1]+8)//24:

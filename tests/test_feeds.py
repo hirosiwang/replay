@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from replay import discover, discover_files, PERIODS
+from replay import load_feed, discover, discover_files, PERIODS
 
 
 class FeedTest(unittest.TestCase):
@@ -27,3 +27,22 @@ class FeedTest(unittest.TestCase):
             feeds = discover(root)
             self.assertEqual([(f['source'], f['symbol'], f['rows'][0][4]) for f in feeds],
                              [('Broker A', 'GBPUSD', 2), ('Broker B', 'GBPUSD', 3)])
+
+    def test_isolated_daily_extreme(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'USDJPY'
+            folder.mkdir()
+            for period in PERIODS:
+                rows = [f'2025.01.{h//24+1:02d},{h%24:02d}:00,157,158,156.871,157,1'
+                        for h in range(0, 340, period // 60)]
+                (folder / f'USDJPY{period}.csv').write_text('\n'.join(rows))
+            daily = folder / 'USDJPY1440.csv'
+            original = daily.read_text()
+            settings = {'timezone': 'UTC'}
+            daily.write_text(original.replace('02,00:00,157,158,156.871', '02,00:00,157,158,156.875'))
+            self.assertEqual(load_feed(folder, settings)['rows'][24][3], 156.871)
+            self.assertIn('156.875', daily.read_text())
+            for bad in ['157,158,156.95,157', '157,158,156.871,157.001']:
+                daily.write_text(original.replace('02,00:00,157,158,156.871,157', '02,00:00,' + bad))
+                with self.assertRaisesRegex(ValueError, '不一致'):
+                    load_feed(folder, settings)

@@ -65,6 +65,7 @@ aside{min-width:0;overflow:auto;padding:8px 12px;container-type:inline-size}
 #price{font-size:15px;line-height:22px;font-weight:650;margin-left:auto}
 .ticket{display:grid;grid-template-columns:minmax(255px,1.6fr) minmax(166px,1fr) minmax(173px,1fr);gap:12px;margin-top:7px}
 .params{display:grid;grid-template-columns:44px minmax(0,1fr);gap:5px;align-items:center;font-size:13px}
+#setQty{padding:0;border:0;text-align:left;color:#255de2;font-size:12px}
 #limits,.params .line{display:contents}
 .params .lots{margin:0!important}
 .params .lots>*{font-size:12px;height:28px;padding:3px}
@@ -125,6 +126,16 @@ summary{cursor:pointer;color:#255de2;font-weight:600}
 #askToggle{margin-left:auto;font-size:12px}
 #layout{margin-left:0}
 #bottom nav button{white-space:nowrap}
+#splitTicket{font-size:13px}
+#splitTicket .ticketHead{justify-content:space-between}
+.splitGrid{display:grid;grid-template-columns:minmax(190px,1fr) minmax(215px,1.2fr);gap:14px;margin-top:7px}
+.splitGrid .line{margin:4px 0}
+.splitGrid input[type=number]{width:110px;padding:4px;text-align:right}
+.splitGrid button{padding:4px 7px}
+#splitStatus{color:#255de2;display:block;margin:5px 0}
+#splitTicket .targets{margin:4px 0}
+#splitTicket .row{justify-content:flex-end}
+@container(max-width:430px){.splitGrid{grid-template-columns:1fr;gap:0}}
 </style>
 <header><strong title="逐刻 · 交易复盘"><img src="logo.svg" width="30" height="30" alt="逐刻"><span aria-hidden="true">逐刻</span></strong><button id="new">＋ 新建</button><div class="tools"><button data-t="1">1小时</button><button data-t="4">4小时</button><button data-t="24">日线</button></div><div class="tools"><button id="prev" disabled aria-keyshortcuts="ArrowLeft Shift+Space" title="左方向键或 Shift + 空格，回退并撤销后续交易">← 上一根</button><button id="next" title="右方向键或空格，前进一根" aria-keyshortcuts="ArrowRight Space" class="primary">下一根 →</button><button id="play">▶ 播放</button><select id="speed"><option value="2000">0.5×</option><option value="1000" selected>1×</option><option value="500">2×</option><option value="100">10×</option></select><button id="fast">快进至平仓</button><progress  id="progress" max="1"></progress><small id="pct"></small></div><div class="tools files"><button id="sessions" popovertarget="sessionList" title="切换历史复盘">历史复盘</button><small  id="saved"></small><button id="manualSave" title="保存到本机浏览器（⌘S / Ctrl+S）" disabled>保存</button><button id="backup">导出</button><label>导入<input type="file" id="import" accept=".json" hidden></label></div></header>
 <div id="sessionList" popover aria-label="历史复盘"></div>
@@ -147,8 +158,9 @@ summary{cursor:pointer;color:#255de2;font-weight:600}
 <section id="bottom"><nav><button data-tab="0">当前持仓</button><button data-tab="5">当前挂单</button><button data-tab="1">历史订单</button><button data-tab="2">资金曲线</button><button data-tab="3">复盘统计</button><button data-tab="4">操作记录</button><button id="fold" class="push">收起</button></nav><div id="panel"></div></section>
 <div id="orderSplit" role="separator" aria-orientation="vertical" aria-label="调整交易记录与下单区宽度" title="左右拖动调整宽度，双击复位"></div>
 <aside>
+<div id="regularTicket">
 <div class="ticketHead"><b title="点击价格输入框后可从主图取价。市价做多按买价成交，做空按卖价成交。">模拟下单 ⓘ</b><small id="lev"></small><small id="minDistance"></small><strong id="price"></strong></div>
-<div class="ticket"><div class="params"><label for="qty">手数</label><div class="lots"><button data-q="-10">−0.1</button><button data-q="-1">−0.01</button><input id="qty" value="0.01" inputmode="decimal"><button data-q="1">+0.01</button><button data-q="10">+0.1</button></div>
+<div class="ticket"><div class="params"><button id="setQty" aria-label="设置默认手数">手数 ⚙</button><div class="lots"><button data-q="-10">−0.1</button><button data-q="-1">−0.01</button><input id="qty" aria-label="本次手数" inputmode="decimal"><button data-q="1">+0.01</button><button data-q="10">+0.1</button></div>
 <label for="limitPrice">交易价</label><div class="lots"><input type="number" id="limitPrice" step="any" placeholder="主图取价"><button id="livePrice" title="恢复跟随现价">现价</button></div>
 <div id="limits"></div></div>
 <div class="estimates"><div id="risk"></div><label class="validity">挂单有效期<select id="life"><option value="gtc">撤销前有效</option><option value="day">交易日结束</option><option value="1">1 根 K 线</option><option value="3">3 根 K 线</option><option value="6">6 根 K 线</option><option value="custom">指定北京时间</option></select></label><input type="datetime-local" step="3600" id="deadline" aria-label="到期北京时间" hidden></div>
@@ -157,6 +169,21 @@ summary{cursor:pointer;color:#255de2;font-weight:600}
 <button data-type="Buy Limit">Buy Limit</button><button data-type="Sell Limit">Sell Limit</button>
 <button data-type="Buy Stop">Buy Stop</button><button data-type="Sell Stop">Sell Stop</button>
 </div><small id="pickHint" aria-live="polite"></small><p id="msg" role="status"></p></div></div>
+</div><section id="splitTicket" hidden>
+<div class="ticketHead"><b id="splitTitle"></b><small id="splitOriginal"></small></div>
+<div class="splitGrid">
+<div>
+<div class="line"><label for="splitQty">拆出手数</label><div><input type="number" step="0.01" min="0.01" id="splitQty"> <button id="halfSplit">50%</button></div></div>
+<small id="splitLeft"></small>
+<div><label><input type="checkbox" id="autoProtect">原单止盈后，新单自动保本</label></div>
+<small id="splitStatus" role="status"></small>
+</div>
+<div>
+<label class="line">新止损<input id="ssl" type="number" step="any" placeholder="主图或副图取价"></label>
+<label class="line">新止盈<input id="stp" type="number" step="any" placeholder="主图或副图取价"></label>
+<div id="splitTargets"></div>
+<div class="row"><button id="cancelSplit">取消</button><button id="confirmSplit" class="primary">确认拆分</button></div>
+</div></div></section>
 </aside></div>
 </main><footer id="account"></footer>
 <dialog id="dlg"><form id="form"><div id="fields"></div><p id="error" class="down"></p><div class="row"><button type="button" id="cancel" class="push">取消</button><button class="primary" id="confirm">确认</button></div></form></dialog>

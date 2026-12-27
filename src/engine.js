@@ -62,6 +62,14 @@ function rollover(t){
 }
 const pendingTypes={'Buy Stop':1,'Sell Stop':-1,'Buy Limit':1,'Sell Limit':-1};
 const zeroCosts={spread:0,distance:0,long:0,short:0,triple:3,usd:false,maxLots:null};
+function defaultVolatility(symbol){
+  const code=symbol.toUpperCase().split(/[.#_-]/)[0];
+  return ({EURUSD:1,XAUUSD:1.2,GBPUSD:1.18,USDJPY:1.62,USDCHF:0.84})[code]??1;
+}
+function guidePoints(factor){
+  check(Number.isFinite(factor)&&factor>0&&Number.isFinite(50*factor),'波动系数必须大于 0');
+  return 50*factor;
+}
 class Replay {
   constructor(rows, state) {
     this.rows=rows; this.s=state;
@@ -76,6 +84,9 @@ class Replay {
       (spec.rate==='inverse'||(Number.isFinite(spec.rate)&&spec.rate>0)),'请核对合约参数和美元换算率');
     this.spec=state.spec=spec;
     this.unit=spec.unit;
+    // Old sessions used a fixed 50-point guide.
+    state.volatilityFactor??=1;
+    this.guideDistance=guidePoints(state.volatilityFactor)*spec.point;
     check(rows[state.i]?.[0]===state.hour && rows[state.end]?.[0]===state.last,'数据区间已变化，请新建复盘');
   }
   static start(rows,options) {
@@ -84,7 +95,7 @@ class Replay {
     check(first>0 && end>=first,'日期超出范围或没有可回放的行情');
     check(capital>0 && leverage>=1 && leverage<=500 && fee>=0 && stopout>=0 &&
       [capital,leverage,fee,stopout].every(Number.isFinite),'检查本金、杠杆、成本及强平比例');
-    return new Replay(rows,{...options,first,end,last:rows[end][0],i:first-1,hour:rows[first-1][0],
+    return new Replay(rows,{volatilityFactor:defaultVolatility(options.symbol),...options,first,end,last:rows[end][0],i:first-1,hour:rows[first-1][0],
       balance:capital,orders:[],history:[],events:[],curve:[capital],seq:0,tf:4});
   }
   get price(){return this.rows[this.s.i][4]}
@@ -230,6 +241,47 @@ class Replay {
     if(loss)this.close(id,q,sl,win?'同柱止损优先':'止损');
     else if(win&&(fill!=='limit'||take(close)))this.close(id,q,tp,'止盈');
   }
+  splitPosition(id,q,sl,tp,auto=false){
+    const o=this.order(id);
+    lots(q);
+    const left=Math.round(o.q*100)-Math.round(q*100);
+    check(left>=1,'拆分后原单至少保留 0.01 手');
+    check(!auto||o.tp!=null,'自动保本需要原单设置止盈');
+    // Inherited levels may now be closer than the minimum edit distance.
+    this.validate(o.dir,sl===o.sl?null:sl,tp===o.tp?null:tp);
+    const child={...o,id:++this.s.seq,parentId:id,rootId:o.rootId??id,q,sl,tp};
+    if(auto)child.protectAfter=id;
+    else delete child.protectAfter;
+    if(o.swap){
+      child.swap=o.swap*q/o.q;
+      o.swap-=child.swap;
+    }
+    o.q=left/100;
+    this.s.orders.push(child);
+    this.log(o,'拆单保留');
+    this.log(child,'拆单新增');
+    return child.id;
+  }
+  breakEven(o){
+    const cost=o.dir*(this.s.fee-(o.swap||0)/o.q)/this.unit;
+    const price=this.spec.rate==='inverse'?o.entry/(1-cost):o.entry+cost/this.spec.rate;
+    return +price.toFixed(this.spec.digits);
+  }
+  protectSplits(){
+    for(const o of this.s.orders){
+      if(!o.protectAfter||this.s.orders.some(p=>p.id===o.protectAfter))continue;
+      const parent=this.s.history.findLast(t=>t.id===o.protectAfter);
+      if(!parent?.reason.endsWith('止盈'))continue;
+      const stop=this.breakEven(o);
+      if(o.sl===null||(stop-o.sl)*o.dir>0){
+        const delta=(this.exit(o.dir)-stop)*o.dir;
+        if(!(stop>0&&delta>0&&delta+this.tick*1e-5>=this.cost.distance*this.tick))continue;
+        o.sl=stop;
+      }
+      delete o.protectAfter;
+      this.log(o,'保本保护');
+    }
+  }
   edit(id,sl,tp){
     const o=this.order(id);this.validate(o.dir,sl,tp);
     Object.assign(o,{sl,tp});this.log(o,'修改');
@@ -267,7 +319,7 @@ class Replay {
       seq=Math.max(seq,e.id);
       if(kind==='挂单'||kind==='改挂单')waiting.set(e.id,order);
       else if(['撤单','过期','保证金不足','到期撤单'].includes(kind))waiting.delete(e.id);
-      else if(['开仓','修改','隔夜','同柱顺序不明'].includes(kind)){
+      else if(['开仓','修改','隔夜','同柱顺序不明','拆单保留','拆单新增','保本保护'].includes(kind)){
         waiting.delete(e.id);
         live.set(e.id,order);
       }else{
@@ -298,6 +350,7 @@ class Replay {
       this.match(hour,open,high,low,close);
       this.expire(hour+1);
       this.settle(hour,hour+1,close);
+      this.protectSplits();
       if(this.account().level<=s.stopout)
         for(const o of [...s.orders]) this.close(o.id,o.q,undefined,'小时收盘强平');
       s.curve[s.curve.length-1]=this.account().equity;
@@ -312,8 +365,11 @@ class Replay {
   }
   stats(){
     const s=this.s, trades=new Map();
-    for(const t of s.history)trades.set(t.id,(trades.get(t.id)||0)+t.pnl);
-    for(const o of s.orders)trades.delete(o.id);
+    for(const t of s.history){
+      const root=t.rootId??t.id;
+      trades.set(root,(trades.get(root)||0)+t.pnl);
+    }
+    for(const o of s.orders)trades.delete(o.rootId??o.id);
     const all=[...trades.values()],wins=all.filter(p=>p>0),loss=all.filter(p=>p<0);
     const sum=a=>a.reduce((v,x)=>v+x,0);
     let peak=s.capital,dd=0;
