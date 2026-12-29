@@ -142,7 +142,7 @@ def build():
     html = (src / "index.html").read_text(encoding="utf-8")
     logo = base64.b64encode((src / "logo.svg").read_bytes()).decode("ascii")
     html = html.replace('"logo.svg"', f'"data:image/svg+xml;base64,{logo}"')
-    scripts = "\n".join((src / name).read_text(encoding="utf-8") for name in ("engine.js", "ui.js"))
+    scripts = "\n".join((src / name).read_text(encoding="utf-8") for name in ("engine.js", "chart.js", "ui.js"))
     output = ROOT / "replay.html"
     tmp = output.with_suffix(".html.tmp")
     tmp.write_text(html.replace("/*DATA*/", data)

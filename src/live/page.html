@@ -1,0 +1,52 @@
+<header>
+<strong><img src="logo.svg" width="30" height="30" alt="">逐刻</strong>
+<a href="/replay" target="zhukeReplay">历史复盘 ↗</a>
+<button class="mode" id="unlock" disabled role="switch" aria-label="交易" aria-checked="false">交易 · 关</button>
+<div class="tools"><select id="symbols" aria-label="市场报价" disabled><option>等待品种</option></select>
+<button data-t="1">1小时</button><button data-t="4" class="on">4小时</button><button data-t="24">日线</button></div>
+<label>波动系数 <input type="number" id="factor" min="0.01" step="0.01" value="1" disabled></label>
+<span class="push" id="identity"></span><b id="status" role="status">连接中…</b>
+</header>
+<!--charts-->
+<div id="dock">
+<section id="bottom"><nav>
+<button class="on" data-list="orders">当前持仓</button>
+<button data-list="pending">当前挂单</button>
+<button data-list="history">历史订单</button>
+<small id="hint"></small>
+</nav><div id="panel"></div></section>
+<aside id="ticket" data-mode="open"><div class="line"><b id="modeLabel">新建交易</b><b id="ticker">市场报价</b><small id="stamp">MT4 服务器时间</small></div>
+<div class="quotes"><div>卖价 Bid<b id="bid" class="down">—</b></div><div>买价 Ask<b id="ask" class="up">—</b></div></div>
+<details><summary>合约</summary><div id="details"></div></details>
+<div id="tradeForm">
+<label>手数<input id="volume" type="number" min="0" step="0.01" value="0.02"></label>
+<label>交易价<input id="limitPrice" type="number" step="any" placeholder="市价"><button id="market">现价</button></label>
+<label>止损<input id="stopLoss" type="number" step="any" placeholder="可选"></label>
+<label>止盈<input id="takeProfit" type="number" step="any" placeholder="可选"></label>
+<div id="pendingTargets" role="group" aria-label="按挂单止损距离设置止盈" hidden><span>止盈倍数</span></div>
+</div>
+<div id="tradeButtons"></div>
+<section id="editor" hidden aria-label="订单编辑">
+<div id="editContext"></div>
+<div id="editFields">
+<label id="priceLine">挂单价<input id="editPrice" type="number" step="any"></label>
+<div id="partLine"><label>拆出手数<input id="partQty" type="number"></label><button id="partHalf">一半</button></div>
+<label>止损<input id="editSL" type="number" step="any"></label>
+<label>止盈<input id="editTP" type="number" step="any"></label>
+</div>
+<div id="editTargets" role="group" aria-label="按止损距离设置止盈"><span>止盈倍数</span></div>
+<div id="editActions"><small id="editNote"></small><button id="leaveEditor">取消编辑</button><button id="checkEdit">核对修改</button></div>
+</section>
+<div id="tradeInfo" role="status"></div>
+<button id="ack" hidden>已在 MT4 核对</button>
+</aside>
+</div>
+<section id="waiting"><h2>连接本机 MT4</h2>
+<p id="reason"></p>
+<p>打开 MT4 并登录，在导航器的 EA 交易下刷新，将 ZhukeBridge 拖到一张图表并保留该图表。</p>
+<p>看盘可保持交易权限关闭。请勿开启 DLL 导入。连接成功后自动显示行情。</p>
+<small>无需连接也可打开左上角的历史复盘。原有离线存档请双击 replay.html 查看。</small></section>
+</main>
+<dialog id="review"><h3 id="reviewTitle"></h3><p id="summary"></p>
+<label id="editVolume"><span id="qtyLabel">平仓手数</span> <input type="number" id="reduce" step="any"></label>
+<div class="row"><button id="back" autofocus>取消</button><button id="submitTrade" class="primary">确认</button></div></dialog><footer id="account">只读模式 · 等待账户同步</footer>
