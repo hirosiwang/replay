@@ -16,6 +16,7 @@ let editing=null;
 function leaveEditor(){
   if(!editing)return;
   editing=null;
+  $('liveEstimate').hidden=true;
   pickMode(null);
   $('ticket').dataset.mode='open';
   $('modeLabel').textContent='新建交易';
@@ -98,6 +99,7 @@ function editorState(){
   if(!editing)return;
   const {order:o,action}=editing,split=action==='split';
   updateEditTargets(o,split);
+  updateEstimate();
   const qty=+$('partQty').value;
   const left=Number((o.q-qty).toFixed(8));
   const invalid=split&&(!qty||left<+live.quote[0][7]||!$('partQty').validity.valid);
@@ -189,6 +191,7 @@ function resetTicket(snapshot=null){
   renderSwitch();
   for(const b of $('tradeButtons').children)b.disabled=true;
   for(const id of ['limitPrice','stopLoss','takeProfit'])$(id).value='';
+  $('liveEstimate').hidden=true;
   $('pendingTargets').hidden=true;
   $('volume').value='0.02';$('ack').hidden=true;
 }
@@ -217,7 +220,51 @@ function valid(kind){
     return (!+sl||enough((base-sl)*dir))&&(!+tp||enough((tp-base)*dir));
   }catch{return false}
 }
+// MT4 contract size is per lot. Convert quote P/L at each hypothetical exit.
+function updateEstimate(){
+  const panel=$('liveEstimate');
+  panel.hidden=true;
+  if(!game||!live||blocked())return;
+  const o=editing?.order,split=editing?.action==='split';
+  const [symbol,,bid,ask,,,size,min,,,,step]=live.quote[0];
+  const currency=live.account[0][3];
+  const pair=/^([A-Z]{3})([A-Z]{3})(?:[.#_-].*)?$/.exec(symbol.toUpperCase());
+  const qty=split?+$('partQty').value:o?+o.q:+$('volume').value;
+  const slField=$(o?'editSL':'stopLoss'),tpField=$(o?'editTP':'takeProfit');
+  const sl=split&&slField.value===''?o.sl:+slField.value;
+  const tp=split&&tpField.value===''?o.tp:+tpField.value;
+  if(!sl&&!tp)return;
+  const kind=o?+o.original[2]:null;
+  const market=!o&&$('limitPrice').value==='';
+  const price=o?(kind<2?o.entry:+$('editPrice').value):+$('limitPrice').value;
+  // The form has no separate buy/sell selector. Infer direction from the levels.
+  const dir=o?(kind%2===0?1:-1):market?
+    (sl?(sl<+bid?1:sl>+ask?-1:0):(tp>+bid?1:-1)):
+    Math.sign(sl?price-sl:tp-price);
+  const entry=market?+(dir>0?ask:bid):price;
+  const base=market?+(dir>0?bid:ask):entry;
+  const valid=dir&&entry>0&&size>0&&qty>=+min&&qty>0&&
+    Math.abs(qty/step-Math.round(qty/step))<1e-7&&
+    (!split||qty<=o.q-min+1e-9)&&slField.validity.valid&&tpField.validity.valid&&
+    (o||$('limitPrice').validity.valid)&&
+    (o&&kind<2||(!sl||(base-sl)*dir>0)&&(!tp||(tp-base)*dir>0));
+  const convertible=pair&&(currency===pair[2]||currency===pair[1]);
+  function showAmount(id,exit){
+    const value=valid&&convertible&&exit>0?
+      (exit-entry)*dir*size*qty/(currency===pair[1]?exit:1):NaN;
+    const label=$(id);
+    label.textContent=(value>=0.005?'+':'')+amount(value);
+    label.className=value>=0.005?'gain':value<=-0.005?'loss':'';
+    return value;
+  }
+  const loss=showAmount('slAmount',sl),win=showAmount('tpAmount',tp);
+  $('estimateSide').textContent=!convertible?'缺少换算数据':!valid?'请核对价格和手数':
+    (split?'拆出 '+qty+' 手':dir>0?'做多':'做空')+' · 预估 '+currency;
+  $('estimateRatio').textContent=loss<0&&win>0?'盈亏比 '+(win/-loss).toFixed(2):'';
+  panel.hidden=false;
+}
 function buttons(){
+  if(!editing)updateEstimate();
   updatePendingTargets();
   Array.from($('tradeButtons').children).forEach((b,i)=>b.disabled=!valid(i));
 }

@@ -37,6 +37,9 @@
 <div id="editTargets" role="group" aria-label="按止损距离设置止盈"><span>止盈倍数</span></div>
 <div id="editActions"><small id="editNote"></small><button id="leaveEditor">取消编辑</button><button id="checkEdit">核对修改</button></div>
 </section>
+<div id="liveEstimate" hidden title="按入场价与指定价格估算，不含滑点、佣金和隔夜费">
+<span id="estimateSide"></span><span>止损 <b id="slAmount"></b></span><span>止盈 <b id="tpAmount"></b></span><span id="estimateRatio"></span><small>未计费用</small>
+</div>
 <div id="tradeInfo" role="status"></div>
 <button id="ack" hidden>已在 MT4 核对</button>
 </aside>
